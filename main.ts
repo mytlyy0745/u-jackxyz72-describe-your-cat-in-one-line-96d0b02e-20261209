@@ -15,6 +15,12 @@
 // before any output work and again on the exact bytes just before the
 // write, so a violation fails fast with its rule named and nothing can
 // slip through between the first check and the write.
+// v4: pipeline overview — read entry.txt as bytes, strict UTF-8 decode,
+// round-trip guard (re-encode must reproduce the stored bytes), gate on
+// the text, resolve the output directory, create and verify the output
+// folder, gate again on the exact bytes, write the raw bytes unchanged,
+// read back and compare byte for byte. The guard and the comments are
+// the only v4 changes; the entry text and the output bytes are untouched.
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -54,6 +60,17 @@ try {
   line = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 } catch {
   bail("rule valid-utf8: entry.txt is not valid UTF-8");
+}
+
+// v4: round-trip guard — re-encoding the decoded text must reproduce the
+// exact stored bytes. Decoding cleanly is not enough on its own: a
+// decoder can normalise some inputs (a leading byte-order mark becomes
+// U+FEFF, which the whitespace rule would then trim away), so the bytes
+// that reach the gate must be proven to be the bytes that were stored.
+// This never changes the output; it only refuses to proceed when decode
+// and encode disagree, before anything is written.
+if (!bytes.equals(Buffer.from(line, "utf-8"))) {
+  bail("rule utf8-round-trip: entry.txt does not round-trip through UTF-8 decode/encode");
 }
 
 // Gate, enforced before any output work starts.
